@@ -14,7 +14,7 @@ final class LocalPlayer {
     private final AudioFocusRequest briefFocus;
     private AudioFocusRequest held;
     private MediaPlayer p;
-    private boolean ready, requireBt, unavailable;
+    private boolean ready, requireHeadphones, unavailable;
     private Output opening;
     private StereoEffect fileBoost;
     private int shownL=100, shownR=100;
@@ -49,6 +49,7 @@ final class LocalPlayer {
 
     void adjust() {
         if (!ready || p==null) return;
+        if (!routeValid()) { stop(); return; }
         boolean mixed=BalanceService.mixed();
         if (mode!=FILE) {
             if (!scheduled || mixed || ui.level[0]<shownL || ui.level[1]<shownR) previewStep();
@@ -75,6 +76,7 @@ final class LocalPlayer {
     private void previewStep() {
         boolean wasPending=scheduled;
         if (!ready || p==null || mode==FILE) return;
+        if (!routeValid()) { stop(); return; }
         boolean mixed=BalanceService.mixed();
         if (mixed) {
             shownL=shownR=100;
@@ -93,6 +95,7 @@ final class LocalPlayer {
 
     private void checkSession() {
         if (fileBoost==null) return;
+        if (!routeValid()) { stop(); return; }
         try {
             if (fileBoost.healthy()) { ui.handler.postDelayed(health,650); return; }
         } catch (RuntimeException ignored) {}
@@ -109,15 +112,16 @@ final class LocalPlayer {
         fileBoost=null;
     }
 
-    void start(int target, Uri uri, boolean bt) {
-        if (target==FILE && mode==FILE && ready) {
+    void start(int target, Uri uri, Output expected) {
+        if (expected==null || !expected.same(Output.read(ui))) { stop(); ui.note(ui.getString(R.string.select_output)); return; }
+        if (target==FILE && mode==FILE && ready && expected.same(opening)) {
             if (playing()) { pause(); return; }
             if (obtain(focus)) begin();
             return;
         }
         stop();
-        requireBt=bt; opening=Output.read(ui);
-        if (bt && !opening.bluetooth) return;
+        opening=expected; requireHeadphones=expected.headphones;
+        if (!routeValid()) { stop(); return; }
         mode=target;
         p = new MediaPlayer();
         try {
@@ -133,8 +137,9 @@ final class LocalPlayer {
             p.setOnErrorListener((mp,what,extra) -> { if (mp==p) fail(); return true; });
             p.setOnPreparedListener(mp -> {
                 if (mp != p) return;
+                if (!routeValid()) { stop(); return; }
                 ready=true;
-                if (requireBt) watchRoute();
+                watchRoute();
                 if (obtain(mode==FILE ? focus : briefFocus)) begin();
                 else stop();
             });
@@ -153,23 +158,31 @@ final class LocalPlayer {
     private void watchRoute() {
         try {
             p.addOnRoutingChangedListener(router -> {
-                if (router == p && requireBt && playing()) {
-                    AudioDeviceInfo actual=router.getRoutedDevice();
-                    if (actual != null && (!Output.isBt(actual) || actual.getId()!=opening.deviceId)) {
-                        stop();
-                        ui.note(ui.getString(R.string.select_output));
-                    }
+                if (router == p && playing() && !routeValid()) {
+                    stop();
+                    ui.note(ui.getString(R.string.select_output));
                 }
             },ui.handler);
         } catch (RuntimeException ignored) {
             // The device callback and the route poll remain active.
         }
     }
+    private boolean routeValid() {
+        if (opening==null || !opening.same(Output.read(ui))) return false;
+        if (p!=null && ready && playing()) {
+            try {
+                AudioDeviceInfo actual=p.getRoutedDevice();
+                if (actual!=null && (requireHeadphones ?
+                        !Output.isHeadphones(actual) || actual.getId()!=opening.deviceId : Output.isHeadphones(actual))) return false;
+            } catch (RuntimeException ignored) {}
+        }
+        return true;
+    }
     private void begin() {
-        if (requireBt && !opening.same(Output.read(ui))) { stop(); ui.note(ui.getString(R.string.unplugged)); return; }
+        if (!routeValid()) { stop(); ui.note(ui.getString(R.string.select_output)); return; }
         adjust();
         if (p == null) return;
-        try { p.start(); ui.playState(); }
+        try { p.start(); if (!routeValid()) { stop(); return; } ui.playState(); }
         catch (RuntimeException e) { fail(); }
     }
     private boolean obtain(AudioFocusRequest r) {

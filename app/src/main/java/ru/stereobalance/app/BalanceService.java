@@ -218,10 +218,15 @@ public final class BalanceService extends Service {
                 return START_NOT_STICKY;
             }
             pending=null;
-            if (!device.bluetooth || !device.same(t.output)) { finish(R.string.select_bt); return START_NOT_STICKY; }
+            if (!device.headphones || !device.same(t.output)) { finish(R.string.select_bt); return START_NOT_STICKY; }
             Profile profile=device.load(this);
             if (!profile.external) { finish(0); return START_NOT_STICKY; }
-            sessions=profile.sessions; left=Levels.allowed(t.left,profile.boost); right=Levels.allowed(t.right,profile.boost);
+            sessions=profile.sessions;
+            // Revalidate standing auto-boost consent at the actual service start. A
+            // stale or anonymous route never receives persisted above-unity gain.
+            boolean auto=device.stableIdentity && profile.boost && profile.autoBoost;
+            left=auto?profile.effective(0,true):Levels.allowed(t.left,profile.boost);
+            right=auto?profile.effective(1,true):Levels.allowed(t.right,profile.boost);
             IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
             if (sessions) {
                 filter.addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);

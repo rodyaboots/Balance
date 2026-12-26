@@ -13,6 +13,7 @@
     <string name="profile_list_temporary">Temporary profile for this connection only.</string>
     <string name="profile_list_unverified_identity">Unique device identity unavailable. Automatic boost restore is not available.</string>
     <string name="profile_list_unavailable">Profile data is unavailable.</string>
+    <string name="profile_list_master">Overall volume</string>
     <string name="profile_list_boost">Boost</string>
     <string name="profile_list_auto_boost">Auto-restore boost</string>
     <string name="profile_list_mode">Mode</string>

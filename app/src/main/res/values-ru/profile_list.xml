@@ -1,0 +1,25 @@
+<resources>
+    <string name="profile_list_title">Профили наушников</string>
+    <string name="profile_list_intro">Это настройки профилей в Balance, а не обязательно текущие уровни звука. Активным считается устройство, выбранное для воспроизведения мультимедиа.</string>
+    <string name="profile_list_no_active">Для воспроизведения не выбраны наушники.</string>
+    <string name="profile_list_empty">Подключите и выберите наушники, чтобы создать первый профиль.</string>
+    <string name="profile_list_active">Активный</string>
+    <string name="profile_list_inactive">Неактивный</string>
+    <string name="profile_list_bt">Bluetooth</string>
+    <string name="profile_list_wired">Проводное подключение</string>
+    <string name="profile_list_headphones">Наушники</string>
+    <string name="profile_list_duplicate">%1$s (%2$d)</string>
+    <string name="profile_list_status">%1$s · %2$s</string>
+    <string name="profile_list_temporary">Временный профиль только на это подключение.</string>
+    <string name="profile_list_unverified_identity">Нельзя однозначно определить устройство. Автовосстановление усиления недоступно.</string>
+    <string name="profile_list_unavailable">Данные профиля недоступны.</string>
+    <string name="profile_list_boost">Усиление</string>
+    <string name="profile_list_auto_boost">Автовосстановление усиления</string>
+    <string name="profile_list_mode">Режим</string>
+    <string name="profile_list_on">Вкл.</string>
+    <string name="profile_list_off">Выкл.</string>
+    <string name="profile_list_not_available">Недоступно</string>
+    <string name="profile_list_percent">%1$d%%</string>
+    <string name="profile_list_level_desc">%1$s: %2$d%%</string>
+    <string name="profile_list_bt_settings">Настройки Bluetooth</string>
+</resources>

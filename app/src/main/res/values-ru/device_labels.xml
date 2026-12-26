@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_analog">Проводные наушники (3,5 мм)</string>
+    <string name="device_usb">USB-аудио</string>
+    <string name="device_local_choose">Выберите наушники для мультимедиа</string>
+    <string name="device_local_connect">Подключите наушники</string>
+</resources>

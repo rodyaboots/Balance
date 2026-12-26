@@ -10,20 +10,21 @@ final class Profile {
     static final int LOCAL=0, BT=1, ANALOG=2, USB=3, NAMED_EXTERNAL=4;
     static final String PREVIEW_KEY="preview-v2", ANALOG_KEY="wired:analog";
     static final String USB_PREFIX="wired:usb:";
-    int left=100,right=100;
+    int left=100,right=100,master=100;
     boolean boost,external,sessions,autoBoost;
     Profile copy() {
         Profile p=new Profile();
-        p.left=left; p.right=right; p.boost=boost; p.external=external; p.sessions=sessions; p.autoBoost=autoBoost;
+        p.left=left; p.right=right; p.master=master; p.boost=boost; p.external=external; p.sessions=sessions; p.autoBoost=autoBoost;
         return p;
     }
     // Explicit OFF discards excess gain and its standing approval. A declined/revoked
     // session grant must not use this method: it only limits effective().
     void disableBoost() {
         boost=false; autoBoost=false; left=Levels.allowed(left,false); right=Levels.allowed(right,false);
+        master=Levels.masterAllowed(master,false);
     }
     int effective(int side,boolean approved) {
-        return Levels.allowed(side==0?left:right,boost && approved);
+        return Levels.combined(left,right,master,side,boost && approved);
     }
     static String addressKey(String address) {
         if (address==null) return null;
@@ -98,10 +99,14 @@ final class Profile {
     static int number(Map<String,?> data,String k) {
         Object v=data.get(k); return v instanceof Integer?Levels.limit((Integer)v):100;
     }
+    static int masterNumber(Map<String,?> data,String k) {
+        Object v=data.get(k); return v instanceof Integer?Levels.masterLimit((Integer)v):Levels.UNITY;
+    }
     static Profile load(Map<String,?> data,String key,String legacy,boolean oldMode) {
         Profile p=new Profile();
         if (Boolean.TRUE.equals(data.get(key+"/created"))) {
             p.left=number(data,key+"/0"); p.right=number(data,key+"/1");
+            p.master=masterNumber(data,key+"/master");
             p.external=Boolean.TRUE.equals(data.get(key+"/other"));
             p.boost=Boolean.TRUE.equals(data.get(key+"/boost"));
             p.sessions=Boolean.TRUE.equals(data.get(key+"/sessions"));

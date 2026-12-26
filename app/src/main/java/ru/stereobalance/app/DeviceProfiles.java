@@ -172,6 +172,8 @@ final class DeviceProfiles {
         channels.setGravity(Gravity.TOP);
         channel(c,u,channels,0,R.string.left,p.left,GREEN);
         channel(c,u,channels,8,R.string.right,p.right,PURPLE);
+        setting(u,card,c.getString(R.string.profile_list_master),
+                c.getString(R.string.profile_list_percent,p.master),TEXT);
         u.line(card,10);
         setting(u,card,c.getString(R.string.other_apps),state(c,p.external),p.external?GREEN:MUTED);
         setting(u,card,c.getString(R.string.profile_list_boost),state(c,p.boost),p.boost?GREEN:MUTED);

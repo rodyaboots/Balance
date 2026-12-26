@@ -39,7 +39,11 @@ public final class MainActivity extends Activity {
     private LocalPlayer player;
     private SharedPreferences settings;
     private TextView outputTitle, outputDetail, info, modeLink, fileText, playFile, times;
-    private SeekBar timeline;
+    private SeekBar timeline, masterControl;
+    private TextView masterValue, masterTarget;
+    private Output masterDragRoute;
+    private boolean masterDragging;
+    private int masterProposal=-1, masterDragStart=100;
     private Ui.Icon btIcon;
     private LinearLayout playerRow;
     private Switch enabled;
@@ -219,6 +223,62 @@ public final class MainActivity extends Activity {
         outputDetail=u.put(metadata,u.text("",13,BLUE,false),MATCH,WRAP,0,3);
         u.put(bt,u.icon("right",BLUE,18),22,26,3,0);
 
+        LinearLayout masterCard=u.card(root,14);
+        LinearLayout masterHeader=u.put(masterCard,u.box(true),MATCH,WRAP,0,0);
+        TextView masterTitle=u.put(masterHeader,u.text(getString(R.string.master_volume),18,TEXT,true),0,WRAP,0,0);
+        masterTitle.setAccessibilityHeading(true);
+        masterValue=u.put(masterHeader,u.text("100%",25,BLUE,true),WRAP,WRAP,8,0);
+        masterValue.setLetterSpacing(-.02f);
+        masterValue.setFontFeatureSettings("tnum");
+        LinearLayout masterRow=u.put(masterCard,u.box(true),MATCH,WRAP,0,6);
+        u.put(masterRow,u.iconButton("minus",getString(R.string.master_decrease),TEXT,TILE,
+                v->setMaster(profile.master-1)),42,42,0,0);
+        masterControl=u.put(masterRow,u.slider(BLUE,getString(R.string.master_volume)),0,46,0,0);
+        masterControl.setMax(Levels.MAX);
+        masterControl.setMin(Levels.MASTER_MIN);
+        masterControl.setKeyProgressIncrement(1);
+        masterControl.setSaveEnabled(false);
+        masterControl.setOnSeekBarChangeListener(new SliderChange() {
+            @Override public void onStartTrackingTouch(SeekBar bar) {
+                refreshRoute();
+                masterDragging=true; masterDragRoute=device; masterProposal=-1; masterDragStart=profile.master;
+            }
+            @Override public void onProgressChanged(SeekBar bar,int x,boolean fromUser) {
+                if (!fromUser || profile==null) return;
+                Output previous=device; refreshRoute();
+                if (previous!=device || suppressed!=null ||
+                        (masterDragging && masterDragRoute!=device)) { paintValues(); return; }
+                if (masterDragging && !profile.boost && x>100) {
+                    // Show the requested target but don't persist or apply it before
+                    // the explicit warning is accepted. Prompt only after release.
+                    masterProposal=x;
+                    masterValue.setText(x+"%");
+                    masterTarget.setText(R.string.master_pending);
+                    return;
+                }
+                masterProposal=-1;
+                setMaster(x);
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                int proposal=masterProposal;
+                Output route=masterDragRoute;
+                masterDragging=false; masterDragRoute=null; masterProposal=-1;
+                refreshRoute();
+                if (proposal>100 && route==device && suppressed==null) {
+                    // Safe intermediate changes were audible while dragging. Restore
+                    // the starting value before the prompt so Cancel keeps it intact.
+                    if (!profile.boost && profile.master!=masterDragStart) {
+                        profile.master=masterDragStart; apply();
+                    }
+                    setMaster(proposal);
+                } else paintValues();
+            }
+        });
+        u.put(masterRow,u.iconButton("plus",getString(R.string.master_increase),TEXT,TILE,
+                v->setMaster(profile.master+1)),42,42,0,0);
+        u.put(masterCard,u.text(getString(R.string.master_help),13,MUTED,false),MATCH,WRAP,0,3);
+        masterTarget=u.put(masterCard,u.text("",13,BLUE,false),MATCH,WRAP,0,6);
+
         LinearLayout channelCard=u.card(root,14);
         for (int i=0;i<2;i++) {
             final int side=i;
@@ -317,7 +377,7 @@ public final class MainActivity extends Activity {
     }
     private void suspendRoute() {
         if (device==null) return;
-        suppressed=device; waiting=null; attempted=true; approved=false;
+        suppressed=device; waiting=null; attempted=true; approved=false; masterProposal=-1;
         closeBoostDialog(); player.stop();
         BalanceService.stop();
         if (carry!=null) { carry.close(); carry=null; }
@@ -337,6 +397,7 @@ public final class MainActivity extends Activity {
             return;
         }
         closeBoostDialog();
+        masterProposal=-1;
         Output previous=device;
         if (previous!=null) {
             player.stop();
@@ -360,7 +421,7 @@ public final class MainActivity extends Activity {
                 getString(device.available?R.string.media_output:R.string.open_profiles));
         btIcon.tint(device.headphones?GREEN:BLUE);
         updateLevels();
-        BalanceService.change(device,level[0],level[1]);
+        BalanceService.change(device,level[0],level[1],boostApproved());
         if (BalanceService.runningFor(device) && !profile.external) BalanceService.stop();
         paintValues(); serviceState(); restoreOtherApps();
     }
@@ -368,9 +429,13 @@ public final class MainActivity extends Activity {
         return device.headphones && device.stableIdentity && profile.boost && profile.autoBoost;
     }
     private int savedLevel(int side) { return side==0?profile.left:profile.right; }
+    private boolean boostApproved() {
+        return approved && profile!=null && profile.boost && device!=null && device.headphones && suppressed==null;
+    }
+    private int signalPercent(int percent) { return Math.round(100f*Levels.linear(percent)); }
     private void updateLevels() {
-        level[0]=profile.effective(0,approved && device.headphones && suppressed==null);
-        level[1]=profile.effective(1,approved && device.headphones && suppressed==null);
+        level[0]=profile.effective(0,boostApproved());
+        level[1]=profile.effective(1,boostApproved());
     }
     private void restoreOtherApps() {
         if (started && visible && device!=null && device.headphones && profile.external && !attempted
@@ -403,7 +468,8 @@ public final class MainActivity extends Activity {
         boostSwitch.setChecked(false);
         confirmBoost();
     }
-    private void confirmBoost() {
+    private void confirmBoost() { confirmBoost(-1); }
+    private void confirmBoost(int proposedMaster) {
         if (boostDialog!=null) return;
         if (suppressed!=null) { note(getString(R.string.route_blocked)); return; }
         Output old=device; refreshRoute();
@@ -411,8 +477,12 @@ public final class MainActivity extends Activity {
         if (!device.headphones) { note(getString(R.string.need_headset)); return; }
         final Output previous=device;
         String warning=getString(R.string.boost_warn);
-        if (profile.left>100 || profile.right>100)
-            warning+="\n\n"+getString(R.string.boost_restore,profile.left,profile.right);
+        Profile proposed=profile.copy();
+        proposed.boost=true;
+        if (proposedMaster>=Levels.MASTER_MIN) proposed.master=Levels.masterLimit(proposedMaster);
+        if (proposed.master>100 || proposed.left>100 || proposed.right>100)
+            warning+="\n\n"+getString(R.string.boost_restore_master,proposed.master,
+                    signalPercent(proposed.effective(0,true)),signalPercent(proposed.effective(1,true)));
         final CheckBox remember=new CheckBox(this);
         remember.setText(R.string.auto_boost_consent);
         remember.setChecked(autoBoostAllowed());
@@ -424,6 +494,7 @@ public final class MainActivity extends Activity {
                     refreshRoute();
                     if (device!=previous || suppressed!=null || !visible) return;
                     profile.boost=true; approved=true;
+                    if (proposedMaster>=Levels.MASTER_MIN) profile.master=Levels.masterLimit(proposedMaster);
                     profile.autoBoost=device.stableIdentity && remember.isChecked();
                     apply();
                 });
@@ -437,9 +508,25 @@ public final class MainActivity extends Activity {
         boostDialog.setOnDismissListener(d->{ if(d==boostDialog) boostDialog=null; });
         boostDialog.show();
     }
+    private void setMaster(int value) {
+        Output previous=device; refreshRoute();
+        if (device!=previous || suppressed!=null || (masterDragging && masterDragRoute!=device)) {
+            paintValues(); return;
+        }
+        value=Levels.masterLimit(value);
+        if (!profile.boost && value>100) {
+            paintValues();
+            confirmBoost(value);
+            return;
+        }
+        // A locked, saved Boost preference can retain an above-unity target
+        // without granting the additional gain (same semantics as L/R).
+        profile.master=Levels.masterAllowed(value,profile.boost);
+        apply();
+    }
     private void set(int side,int value) {
         Output previous=device; refreshRoute();
-        if (device!=previous || suppressed!=null) return;
+        if (device!=previous || suppressed!=null) { paintValues(); return; }
         if (!profile.boost && value>100) { paintValues(); confirmBoost(); return; }
         // In a locked, enabled profile sliders adjust the saved target, not excess
         // gain. A canceled warning never replaces the target with the capped value.
@@ -450,20 +537,26 @@ public final class MainActivity extends Activity {
     private void apply() {
         updateLevels(); paintValues();
         device.save(this,profile);
-        BalanceService.change(device,level[0],level[1]);
+        BalanceService.change(device,level[0],level[1],boostApproved());
         player.adjust();
     }
     private void paintValues() {
         boostSwitch.setChecked(profile.boost);
-        boolean locked=!approved && (profile.boost || profile.left>100 || profile.right>100);
+        boolean locked=!boostApproved() && (profile.boost || profile.master>100 || profile.left>100 || profile.right>100);
         boolean settingsAvailable=locked || approved || profile.boost;
         boostDetail.setVisibility(settingsAvailable ? View.VISIBLE : View.GONE);
-        boostDetail.setText(locked ? getString(R.string.boost_locked_levels,level[0],level[1]) :
+        boostDetail.setText(locked ? getString(R.string.boost_locked_levels,signalPercent(level[0]),signalPercent(level[1])) :
                 getString(autoBoostAllowed()?R.string.auto_boost_active:R.string.boost_review));
         boostDetail.setOnClickListener(settingsAvailable?v->confirmBoost():null);
         boostDetail.setFocusable(settingsAvailable);
         boostDetail.setMinHeight(settingsAvailable?u.dp(42):0);
-        boolean room=getResources().getConfiguration().screenWidthDp>=340 &&
+        masterControl.setProgress(profile.master);
+        masterValue.setText(profile.master+"%");
+        masterTarget.setText(getString(R.string.master_effective,signalPercent(level[0]),signalPercent(level[1]))+
+                (locked && profile.master>100?"\n"+getString(R.string.master_locked):""));
+        masterTarget.setOnClickListener(locked && profile.master>100?v->confirmBoost():null);
+        masterTarget.setFocusable(locked && profile.master>100);
+        boolean room=profile.master==100 && getResources().getConfiguration().screenWidthDp>=340 &&
                 getResources().getConfiguration().fontScale<=1.15;
         for (int i=0;i<2;i++) {
             controls[i].setMax((profile.boost || savedLevel(i)>100) ? Levels.MAX : Levels.UNITY);
@@ -476,7 +569,7 @@ public final class MainActivity extends Activity {
     }
     private void reset() {
         Output previous=device; refreshRoute(); if (previous!=device) return;
-        profile.disableBoost(); approved=false; profile.left=profile.right=100;
+        profile.disableBoost(); approved=false; profile.left=profile.right=profile.master=100;
         apply();
         note(getString(R.string.level_reset));
     }
@@ -549,7 +642,7 @@ public final class MainActivity extends Activity {
             // A local and a mix boost must never run on top of each other.
             player.pause(); player.closeEffect();
         }
-        BalanceService.request(this,device,level[0],level[1]); serviceState();
+        BalanceService.request(this,device,boostApproved()); serviceState();
     }
     private void chooseMode() {
         final Output previous=device;

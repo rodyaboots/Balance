@@ -4,6 +4,7 @@ import android.media.audiofx.AudioEffect;
 import android.media.audiofx.DynamicsProcessing;
 import android.os.Handler;
 import android.os.Looper;
+import java.util.function.BooleanSupplier;
 
 /** Independent gain with a linked limiter to preserve the stereo image. */
 final class StereoEffect {
@@ -11,13 +12,16 @@ final class StereoEffect {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int currentL, currentR, targetL, targetR;
     private boolean scheduled;
+    private final BooleanSupplier routeAllowed;
     private final Runnable tick = () -> {
         scheduled=false;
         try { advance(); }
         catch (RuntimeException error) { close(); }
     };
 
-    StereoEffect(int session, int left, int right) {
+    StereoEffect(int session, int left, int right,BooleanSupplier routeAllowed) {
+        this.routeAllowed=routeAllowed;
+        if (!routeAllowed.getAsBoolean()) throw new IllegalStateException("Output changed");
         currentL=Levels.allowed(left,false);
         currentR=Levels.allowed(right,false);
         DynamicsProcessing.Config config = new DynamicsProcessing.Config.Builder(
@@ -71,6 +75,9 @@ final class StereoEffect {
     }
 
     private void write() {
+        // Ramp ticks are independent of device callbacks; check before every gain
+        // write, especially if a connection changes mid-amplification.
+        if (!routeAllowed.getAsBoolean()) throw new IllegalStateException("Output changed");
         float l=Levels.db(currentL), r=Levels.db(currentR);
         processor.setInputGainbyChannel(0, l);
         processor.setInputGainbyChannel(1, r);

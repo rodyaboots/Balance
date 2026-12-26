@@ -27,7 +27,7 @@ public final class BalanceService extends Service {
     private static class Ticket {
         long id;
         Output output;
-        int left,right;
+        boolean boostApproved;
     }
     static boolean running() { return active!=null; }
     static boolean runningFor(Output o) { return active!=null && active.device.same(o); }
@@ -37,11 +37,10 @@ public final class BalanceService extends Service {
     // A queued launch has not yet registered its own route callbacks. Do not carry
     // a temporary boost approval across that uncovered interval after Activity stops.
     static void relockPending() {
-        if (pending!=null) { pending.left=Levels.allowed(pending.left,false);
-            pending.right=Levels.allowed(pending.right,false); }
+        if (pending!=null) pending.boostApproved=false;
     }
-    static void request(Context c,Output o,int l,int r) {
-        Ticket t=new Ticket(); t.id=++sequence; t.output=o; t.left=l; t.right=r;
+    static void request(Context c,Output o,boolean approved) {
+        Ticket t=new Ticket(); t.id=++sequence; t.output=o; t.boostApproved=approved;
         pending=t; message=0;
         try {
             c.startForegroundService(new Intent(c,BalanceService.class).putExtra("request",t.id));
@@ -50,10 +49,10 @@ public final class BalanceService extends Service {
             },5000);
         } catch (RuntimeException ex) { pending=null; message=R.string.start_fail; changed(); }
     }
-    static void change(Output output, int left, int right) {
-        if (startingFor(output)) { pending.left=left; pending.right=right; }
+    static void change(Output output, int left, int right,boolean approved) {
+        if (startingFor(output)) pending.boostApproved=approved;
         if (runningFor(output)) {
-            boolean relock=(active.left>100 || active.right>100) && left<=100 && right<=100;
+            boolean relock=(active.left>100 && left<active.left) || (active.right>100 && right<active.right);
             active.left=left; active.right=right;
             if (relock) {
                 active.handler.removeCallbacks(active.update); active.update.run(); return;
@@ -99,7 +98,8 @@ public final class BalanceService extends Service {
         Context c=Language.localized(this);
         String title = c.getString(sessions ? (effects.isEmpty() ? R.string.waiting : R.string.player_balance) : R.string.bt_balance);
         return new Notification.Builder(this, CHANNEL)
-                .setContentTitle(title).setContentText(c.getString(R.string.notification_levels,device.displayName(c),left,right))
+                .setContentTitle(title).setContentText(c.getString(R.string.notification_levels,device.displayName(c),
+                        Math.round(100f*Levels.linear(left)),Math.round(100f*Levels.linear(right))))
                 .setSmallIcon(R.drawable.notice).setContentIntent(open)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null, c.getString(R.string.off), end).build())
@@ -117,6 +117,7 @@ public final class BalanceService extends Service {
         handler.postDelayed(postNotice, 320);
     }
 
+    private boolean routeMatches() { return device!=null && device.headphones && device.same(Output.read(this)); }
     private final Runnable update = () -> {
         updateQueued = false;
         if (active == this) {
@@ -184,7 +185,7 @@ public final class BalanceService extends Service {
                 } else if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(action)) {
                     if (effects.containsKey(id) || effects.size() >= 8) return;
                     if (!device.same(Output.read(BalanceService.this))) { recheck(); return; }
-                    effects.put(id, new StereoEffect(id, left, right));
+                    effects.put(id, new StereoEffect(id, left, right,BalanceService.this::routeMatches));
                     rejected = false;
                 } else return;
             } catch (RuntimeException ex) { rejected = true; }
@@ -225,8 +226,12 @@ public final class BalanceService extends Service {
             // Revalidate standing auto-boost consent at the actual service start. A
             // stale or anonymous route never receives persisted above-unity gain.
             boolean auto=device.stableIdentity && profile.boost && profile.autoBoost;
-            left=auto?profile.effective(0,true):Levels.allowed(t.left,profile.boost);
-            right=auto?profile.effective(1,true):Levels.allowed(t.right,profile.boost);
+            // Compute both targets once from the latest persisted profile. In particular,
+            // when a queued start lost its temporary approval, recalculate with the
+            // safe master and channel limits instead of clamping stale amplified results.
+            boolean approved=auto || t.boostApproved;
+            left=profile.effective(0,approved);
+            right=profile.effective(1,approved);
             IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
             if (sessions) {
                 filter.addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
@@ -239,7 +244,7 @@ public final class BalanceService extends Service {
             listening = true;
             selection=new Output.Watch(this,this::recheck);
             if (!device.same(Output.read(this))) { finish(R.string.changed); return START_NOT_STICKY; }
-            if (!sessions) effects.put(0, new StereoEffect(0, left, right));
+            if (!sessions) effects.put(0, new StereoEffect(0, left, right,this::routeMatches));
             active = this;
             message = 0;
             changed();

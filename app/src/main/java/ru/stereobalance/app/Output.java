@@ -267,7 +267,7 @@ final class Output {
         return e;
     }
     private SharedPreferences.Editor write(SharedPreferences.Editor e,Profile p) {
-        return metadata(e.putBoolean(key+"/created",true).putInt(key+"/0",p.left).putInt(key+"/1",p.right)
+        return metadata(e.putBoolean(key+"/created",true).putInt(key+"/0",p.left).putInt(key+"/1",p.right).putInt(key+"/master",Levels.masterLimit(p.master))
                 .putBoolean(key+"/boost",p.boost).putBoolean(key+"/other",p.external)
                 .putBoolean(key+"/sessions",p.sessions).putBoolean(key+"/autoBoost",p.autoBoost && p.boost && stableIdentity));
     }

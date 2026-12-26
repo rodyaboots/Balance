@@ -59,13 +59,14 @@ final class LocalPlayer {
             int l=ui.level[0],r=ui.level[1];
             if (mixed || (l<=100 && r<=100)) closeEffect();
             // The player handles attenuation; only the excess is applied in the session.
-            p.setVolume(Levels.file(l,mixed),Levels.file(r,mixed));
+            if (!mixed && unavailable) p.setVolume(Levels.fileFallback(l,r),Levels.fileFallback(r,l));
+            else p.setVolume(Levels.file(l,mixed),Levels.file(r,mixed));
             if (!mixed && (l>100 || r>100) && !unavailable) {
                 try {
                     int session=p.getAudioSessionId();
                     if (session<=0) throw new IllegalStateException("Missing session");
                     if (fileBoost==null) {
-                        fileBoost=new StereoEffect(session,Math.max(100,l),Math.max(100,r));
+                        fileBoost=new StereoEffect(session,Math.max(100,l),Math.max(100,r),this::routeValid);
                         ui.handler.postDelayed(health,250);
                     } else fileBoost.adjust(Math.max(100,l),Math.max(100,r));
                 } catch (RuntimeException e) { unsupported(); }
@@ -104,6 +105,15 @@ final class LocalPlayer {
     private void unsupported() {
         closeEffect();
         unavailable=true;
+        if (!routeValid()) { stop(); return; }
+        // If a session processor is rejected, cap both channels together.  A
+        // common reduction preserves the saved balance instead of clipping the
+        // louder side independently. No second processing when global mix is on.
+        try {
+            int l=ui.level[0],r=ui.level[1];
+            if (BalanceService.mixed()) p.setVolume(1f,1f);
+            else p.setVolume(Levels.fileFallback(l,r),Levels.fileFallback(r,l));
+        } catch (RuntimeException e) { fail(); return; }
         ui.note(ui.getString(R.string.boost_failed));
     }
     void closeEffect() {

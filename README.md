@@ -1,6 +1,8 @@
-# Баланс 1.1 для Android
+# Balance / Баланс
 
-«Баланс» регулирует два стереоканала раздельно. Приложение рассчитано на Android 9 и новее. Оно обрабатывает звук на телефоне и не перепрограммирует наушники.
+**English.** If one side of your headphones sounds louder, play the built-in test sound in both channels and lower the louder side until the sound is centered. Balance 1.1 runs on Android 9 and later. It works on the phone without changing your headphones’ firmware.
+
+**Русский.** Если один наушник звучит громче другого, включите тестовый звук в обоих каналах и убавьте более громкий, пока звук не окажется по центру. «Баланс» 1.1 работает на Android 9 и новее. Приложение обрабатывает звук на телефоне и не меняет прошивку наушников.
 
 ## Язык
 
@@ -35,7 +37,7 @@
 Нужны Linux, Bash, JDK 17 или 21, zip, openssl, Android SDK Platform 35 и Android SDK Build Tools 35.0.0. Укажите каталог Android SDK в переменной ANDROID_HOME и запустите в каталоге проекта
 
 ```bash
-./build-apk.sh
+bash ./build-apk.sh
 ```
 
 По умолчанию скрипт использует javac. Для сборки с Eclipse Compiler for Java можно задать абсолютный путь к ecj-3.40.0.jar в переменной ECJ. Пути к android.jar и Build Tools переопределяются переменными ANDROID_JAR и BUILD_TOOLS.
@@ -56,4 +58,4 @@ Tap RU or EN in the header to select English, Russian or the system default. Con
 
 Turn on Other apps for compatible players. If Global mix has no effect, switch to Per player and reopen the music app. This mode requires players that announce their audio sessions. Support depends on the device and playback path. Calls are outside the scope of the app. You can also open a local audio file or adjust Android audio balance. Boosted levels require confirmation after a reconnect. Reset restores both channels to 100% and turns off boost.
 
-The signed release supports Android 9 and newer. To build your own APK on Linux, set ANDROID_HOME to an SDK with Platform 35 and Build Tools 35.0.0, install JDK 17 or 21, Bash, zip and openssl, then run ./build-apk.sh. Keep your local signing key and password private. They are generated under out and are different from the release key.
+The signed release supports Android 9 and newer. To build your own APK on Linux, set ANDROID_HOME to an SDK with Platform 35 and Build Tools 35.0.0, install JDK 17 or 21, Bash, zip and openssl, then run bash ./build-apk.sh. Keep your local signing key and password private. They are generated under out and are different from the release key.

@@ -12,9 +12,9 @@
     <string name="boost_enable">"Enable"</string>
     <string name="boost_failed">"Boost is unavailable for this file. Playback is limited to 100%."</string>
     <string name="boost_detail">"100% is the original level. Increase in small steps."</string>
-    <string name="boost_locked">"Saved boost is off. Enable it to restore levels above 100%."</string>
+    <string name="boost_locked">"Limited to 100%. Tap here to review and confirm saved boost."</string>
     <string name="help">"How to adjust the balance"</string>
-    <string formatted="false" name="help_body">"1. Connect your headphones and turn down the volume on your phone. Turn off mono audio in Android for a stereo test.\n\n2. Tap Both. Lower the louder side until the sound is centered. Use − and + to adjust in 1% steps.\n\n3. To raise the quieter side, enable Boost up to 300%. Increase it gradually. 100% is the original level.\n\n4. Turn on Other apps for external playback. If Global mix has no effect, switch to Per player and reopen your music. This mode works with players that announce their audio sessions. Calls are not supported.\n\nLevels are saved by headphone name. Confirm boost again after switching outputs. The built-in player pauses when you leave the app."</string>
+    <string formatted="false" name="help_body">"1. Connect your headphones and turn down the volume on your phone. Turn off mono audio in Android for a stereo test.\n\n2. Tap Both. Lower the louder side until the sound is centered. Use − and + to adjust in 1% steps.\n\n3. To raise the quieter side, enable Boost up to 300%. Increase it gradually. 100% is the original level.\n\n4. Turn on Other apps for external playback. If Global mix has no effect, switch to Per player and reopen your music. This mode works with players that announce their audio sessions. Calls are not supported.\n\nEach headset remembers its levels, both switches and correction mode. When a saved headset is selected, open Balance to restore correction. After reconnecting or reopening Balance, tap the boost reminder to allow more than 100%. Without a device address, identical names may share a profile. The built-in player pauses when you leave the app."</string>
     <string name="decrease">"Decrease %1$s by 1%%"</string>
     <string name="increase">"Increase %1$s by 1%%"</string>
     <string name="earphone">"%1$s earbud"</string>
@@ -84,4 +84,7 @@
     <string name="session_error">"Could not start per-player mode."</string>
     <string name="db">+%1$.2f dB</string>
     <string name="lang_code">EN</string>
+    <string name="session_profile">"Bluetooth  •  Session only (headphones not identifiable)"</string>
+    <string name="starting">"Starting audio correction…"</string>
+    <string name="retry_correction">"Tap to retry."</string>
 </resources>

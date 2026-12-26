@@ -26,12 +26,15 @@ public final class MainActivity extends Activity {
     private String[] names;
     private Switch boostSwitch;
     private TextView boostDetail;
-    private boolean boost;
+    private boolean approved, attempted;
+    private Profile profile;
+    private AlertDialog boostDialog;
+    private Output suppressed, waiting;
     private final TextView[] gainLabels=new TextView[2];
-    private final int[] saved={100,100};
     private Ui u;
     private AudioManager audio;
     private Output device;
+    private Output.Watch selection;
     private LocalPlayer player;
     private SharedPreferences settings;
     private TextView outputTitle, outputDetail, info, modeLink, fileText, playFile, times;
@@ -39,32 +42,39 @@ public final class MainActivity extends Activity {
     private Ui.Icon btIcon;
     private LinearLayout playerRow;
     private Switch enabled;
-    private boolean visible, started, sessions, pending, seekTouch, watched, noisyRegistered;
+    private boolean visible, started, seekTouch, watched, noisyRegistered;
     private Uri uri;
     private String fileName;
-    private int waitingId=-1;
     private final BroadcastReceiver noisy=new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) player.stop();
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) suspendRoute();
         }
     };
     private final AudioDeviceCallback routes=new AudioDeviceCallback() {
-        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { refreshRoute(); }
-        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { refreshRoute(); }
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) {
+            if (suppressed!=null) for (AudioDeviceInfo item:d) if (item.getId()==suppressed.deviceId) {
+                suppressed=null; device=null; break;
+            }
+            refreshRoute();
+        }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) {
+            if (device!=null && device.bluetooth) for (AudioDeviceInfo item:d) if (item.getId()==device.deviceId) {
+                suspendRoute(); break;
+            }
+            refreshRoute();
+        }
     };
     private final Runnable poll=new Runnable() {
         @Override public void run() {
             if (!visible) return;
             refreshRoute();
+            restoreOtherApps();
             handler.postDelayed(this,1600);
         }
     };
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(Language.localized(base));
-    }
-    @Override public Object onRetainNonConfigurationInstance() {
-        return boost ? device : null;
     }
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -75,7 +85,6 @@ public final class MainActivity extends Activity {
         settings=getSharedPreferences("ui",MODE_PRIVATE);
         audio=getSystemService(AudioManager.class);
         player=new LocalPlayer(this,audio);
-        sessions=settings.getBoolean("sessions",false);
         if (state!=null) {
             String s=state.getString("uri");
             if (s!=null) { uri=Uri.parse(s); fileName=state.getString("fileName",getString(R.string.file)); }
@@ -94,9 +103,14 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         started=true;
+        // A stopped activity may have missed disconnect/reconnect events, including reuse of
+        // a port ID. Re-read the profile and require fresh consent before exceeding unity.
+        if (device!=null && !device.same(Output.read(this))) player.stop();
+        device=null; suppressed=null;
         BalanceService.listener=this::serviceChanged;
         try { audio.registerAudioDeviceCallback(routes,handler); watched=true; }
         catch (RuntimeException ignored) {}
+        selection=new Output.Watch(this,this::refreshRoute);
         IntentFilter f=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         try {
             if (Build.VERSION.SDK_INT>=33) registerReceiver(noisy,f,Context.RECEIVER_NOT_EXPORTED);
@@ -110,7 +124,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         visible=true;
         poll.run();
-        if (waitingId!=-1) launchService();
+        if (waiting!=null) launchService();
     }
     @Override protected void onPause() {
         visible=false;
@@ -119,9 +133,14 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop() {
         started=false;
+        BalanceService.relockPending();
+        if (selection!=null) { selection.close(); selection=null; }
         if (watched) { audio.unregisterAudioDeviceCallback(routes); watched=false; }
         if (noisyRegistered) { unregisterReceiver(noisy); noisyRegistered=false; }
         BalanceService.listener=null;
+        if (device!=null && device.temporary && !BalanceService.runningFor(device) &&
+                !BalanceService.startingFor(device)) Output.forgetTemporary();
+        closeBoostDialog();
         player.pause();
         handler.removeCallbacks(tick);
         super.onStop();
@@ -268,29 +287,54 @@ public final class MainActivity extends Activity {
         @Override public void onProgressChanged(SeekBar bar,int x,boolean fromUser) {}
     }
 
+    private void closeBoostDialog() {
+        if (boostDialog!=null) { boostDialog.dismiss(); boostDialog=null; }
+    }
+    private void suspendRoute() {
+        if (device==null) return;
+        suppressed=device; waiting=null; attempted=true; approved=false;
+        closeBoostDialog(); player.stop();
+        BalanceService.stop();
+        if (device.temporary) Output.forgetTemporary();
+        updateLevels(); paintValues(); serviceState();
+    }
     private void refreshRoute() {
-        Output current=Output.read(audio);
+        Output current=Output.read(this);
         if (current.same(device)) return;
-        if (device!=null) {
+        closeBoostDialog();
+        Output previous=device;
+        if (previous!=null) {
             player.stop();
-            if (BalanceService.running()) BalanceService.stop();
-            waitingId=-1;
-            BalanceService.message=0;
+            if (previous.temporary) Output.forgetTemporary();
         }
-        boolean recreated=device==null && getLastNonConfigurationInstance() instanceof Output
-                && current.same((Output)getLastNonConfigurationInstance());
-        device=current;
-        boost=recreated || BalanceService.boosting(device);
+        // An existing effect or a queued start may outlive its activity.
+        if (!BalanceService.runningFor(current) && !BalanceService.startingFor(current)) BalanceService.stop();
+        if (!current.same(suppressed)) suppressed=null;
+        if (!current.same(waiting)) waiting=null;
+        device=current; approved=false; attempted=false;
+        profile=device.load(this);
+        BalanceService.message=0;
         outputTitle.setText(device.displayName(this));
-        outputDetail.setText(device.bluetooth ? getString(R.string.autosave) :
+        outputDetail.setText(device.bluetooth ? getString(device.temporary?R.string.session_profile:R.string.autosave) :
                 device.available ? getString(R.string.media_output) : getString(R.string.open_bt));
         btIcon.tint(device.bluetooth?GREEN:BLUE);
-        for (int i=0;i<2;i++) {
-            saved[i]=device.read(this,i);
-            level[i]=Levels.allowed(saved[i],boost);
+        updateLevels();
+        BalanceService.change(device,level[0],level[1]);
+        if (BalanceService.runningFor(device) && !profile.external) BalanceService.stop();
+        paintValues(); serviceState(); restoreOtherApps();
+    }
+    private void updateLevels() {
+        level[0]=profile.effective(0,approved);
+        level[1]=profile.effective(1,approved);
+    }
+    private void restoreOtherApps() {
+        if (started && visible && device!=null && device.bluetooth && profile.external && !attempted
+                && suppressed==null && waiting==null) {
+            attempted=true;
+            if (!BalanceService.runningFor(device) && !BalanceService.startingFor(device)) {
+                waiting=device; launchService();
+            }
         }
-        paintValues();
-        serviceState();
     }
     private void chooseLanguage() {
         int current=java.util.Arrays.asList(Language.TAGS).indexOf(Language.selected(this));
@@ -305,48 +349,55 @@ public final class MainActivity extends Activity {
                         }).setNegativeButton(R.string.close,null).show();
     }
     private void toggleBoost() {
-        boostSwitch.setChecked(boost);
-        if (boost) {
-            boost=false;
-            for (int i=0;i<2;i++) saved[i]=level[i]=Levels.allowed(level[i],false);
-            apply();
-            return;
+        Output previous=device; refreshRoute();
+        if (device!=previous) return;
+        if (profile.boost) {
+            profile.disableBoost(); approved=false; apply(); return;
         }
+        boostSwitch.setChecked(false);
+        confirmBoost();
+    }
+    private void confirmBoost() {
+        if (boostDialog!=null || suppressed!=null) return;
         final Output previous=device;
         String warning=getString(R.string.boost_warn);
-        if (saved[0]>100 || saved[1]>100) {
-            warning+="\n\n"+getString(R.string.boost_restore,saved[0],saved[1]);
-        }
-        new AlertDialog.Builder(this).setTitle(R.string.boost_title)
+        if (profile.left>100 || profile.right>100)
+            warning+="\n\n"+getString(R.string.boost_restore,profile.left,profile.right);
+        boostDialog=new AlertDialog.Builder(this).setTitle(R.string.boost_title)
                 .setMessage(warning).setNegativeButton(R.string.cancel,null)
                 .setPositiveButton(R.string.boost_enable,(d,w)->{
                     refreshRoute();
-                    if (device!=previous) return;
-                    boost=true;
-                    for (int i=0;i<2;i++) level[i]=saved[i];
-                    apply();
-                }).show();
+                    if (device!=previous || suppressed!=null || !visible) return;
+                    profile.boost=true; approved=true; apply();
+                }).create();
+        boostDialog.setOnDismissListener(d->{ if(d==boostDialog) boostDialog=null; });
+        boostDialog.show();
     }
     private void set(int side,int value) {
-        if (!boost && value>100) { toggleBoost(); return; }
-        saved[side]=level[side]=Levels.allowed(value,boost);
+        Output previous=device; refreshRoute();
+        if (device!=previous || suppressed!=null) return;
+        if (!approved && value>100) { confirmBoost(); return; }
+        if (side==0) profile.left=Levels.allowed(value,approved);
+        else profile.right=Levels.allowed(value,approved);
         apply();
     }
     private void apply() {
-        paintValues();
-        device.save(this,saved[0],saved[1]);
+        updateLevels(); paintValues();
+        device.save(this,profile);
         BalanceService.change(device,level[0],level[1]);
         player.adjust();
     }
     private void paintValues() {
-        boostSwitch.setChecked(boost);
-        boolean locked=!boost && (saved[0]>100 || saved[1]>100);
-        boostDetail.setVisibility(locked || boost ? View.VISIBLE : View.GONE);
+        boostSwitch.setChecked(profile.boost);
+        boolean locked=!approved && (profile.boost || profile.left>100 || profile.right>100);
+        boostDetail.setVisibility(locked || approved ? View.VISIBLE : View.GONE);
         boostDetail.setText(locked ? R.string.boost_locked : R.string.boost_detail);
+        boostDetail.setOnClickListener(locked?v->confirmBoost():null);
+        boostDetail.setFocusable(locked);
         boolean room=getResources().getConfiguration().screenWidthDp>=340 &&
                 getResources().getConfiguration().fontScale<=1.15;
         for (int i=0;i<2;i++) {
-            controls[i].setMax(boost ? Levels.MAX : Levels.UNITY);
+            controls[i].setMax(approved ? Levels.MAX : Levels.UNITY);
             controls[i].setKeyProgressIncrement(1);
             controls[i].setProgress(level[i]);
             gainLabels[i].setVisibility(level[i]>100 && room ? View.VISIBLE : View.GONE);
@@ -355,44 +406,57 @@ public final class MainActivity extends Activity {
         }
     }
     private void reset() {
-        boost=false;
-        saved[0]=level[0]=100;
-        saved[1]=level[1]=100;
+        Output previous=device; refreshRoute(); if (previous!=device) return;
+        profile.boost=false; approved=false; profile.left=profile.right=100;
         apply();
         note(getString(R.string.level_reset));
     }
     void note(String s) { Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
 
     private void serviceChanged() {
-        pending=false;
-        player.adjust();
-        serviceState();
+        if (device==null || profile==null) return;
+        // A Stop notification is an explicit preference change, even without an activity.
+        profile.external=device.load(this).external;
+        if (BalanceService.message==R.string.changed || BalanceService.message==R.string.disconnected) {
+            approved=false; attempted=true; waiting=null; closeBoostDialog(); player.stop();
+            updateLevels(); paintValues();
+        }
+        player.adjust(); serviceState();
     }
     private void serviceState() {
-        boolean active=BalanceService.running();
-        enabled.setChecked(active || pending);
-        enabled.setEnabled(!pending);
+        boolean active=BalanceService.runningFor(device);
+        enabled.setChecked(device.bluetooth && profile.external);
         String status=BalanceService.status(this);
-        if (status==null) status=!device.bluetooth ?
-                getString(R.string.local_only) :
-                getString(R.string.compatible);
+        if (status==null) status=!device.bluetooth ? getString(R.string.local_only) :
+                getString(BalanceService.startingFor(device)?R.string.starting:R.string.compatible);
+        boolean retry=device.bluetooth && profile.external && !active && suppressed==null
+                && BalanceService.message!=0 && BalanceService.message!=R.string.changed &&
+                BalanceService.message!=R.string.disconnected && !BalanceService.startingFor(device);
+        if (retry) status+=" "+getString(R.string.retry_correction);
         info.setText(status);
+        info.setOnClickListener(retry?v->{
+            Output previous=device; refreshRoute();
+            if (previous==device && profile.external) { waiting=device; launchService(); }
+        }:null);
+        info.setFocusable(retry);
         info.setTextColor(active ? GREEN : BalanceService.message==0?MUTED:GOLD);
-        modeLink.setText(sessions ? R.string.mode_sessions : R.string.mode_global);
+        modeLink.setText(profile.sessions ? R.string.mode_sessions : R.string.mode_global);
     }
     private void toggle() {
-        refreshRoute();
-        if (BalanceService.running()) { BalanceService.stop(); return; }
-        if (pending) return;
-        enabled.setChecked(false);
+        Output previous=device; refreshRoute();
+        if (device!=previous) return;
         if (!device.bluetooth) {
+            enabled.setChecked(false);
             new AlertDialog.Builder(this).setTitle(getString(R.string.need_headset))
                     .setMessage(getString(R.string.need_description))
                     .setPositiveButton("Bluetooth",(d,w)->openSettings(Settings.ACTION_BLUETOOTH_SETTINGS))
                     .setNegativeButton(getString(R.string.close),null).show();
             return;
         }
-        waitingId=device.deviceId;
+        attempted=true; profile.external=!profile.external;
+        device.setExternal(this,profile.external);
+        if (!profile.external) { waiting=null; BalanceService.stop(); BalanceService.message=0; serviceState(); return; }
+        waiting=device; serviceState();
         if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
                 && !settings.getBoolean("asked",false)) {
             settings.edit().putBoolean("asked",true).apply();
@@ -401,44 +465,32 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results) {
         super.onRequestPermissionsResult(code,permissions,results);
-        if (code==NOTIFY && visible && waitingId!=-1) launchService();
+        // POST_NOTIFICATIONS is optional; Android still exposes the FGS in its task manager.
+        if (code==NOTIFY && visible && waiting!=null) launchService();
     }
     private void launchService() {
-        int id=waitingId;
-        waitingId=-1;
-        if (!started || id<0 || pending || BalanceService.running()) return;
-        BalanceService.message=0;
-        pending=true;
-        serviceState();
-        try {
-            if (!sessions && player.current()!=LocalPlayer.NONE) {
-                // A local and a mix boost must never run on top of each other.
-                player.pause();
-                player.closeEffect();
-            }
-            startForegroundService(new Intent(this,BalanceService.class).putExtra("id",id)
-                    .putExtra("sessions",sessions).putExtra("boost",boost)
-                    .putExtra("left",level[0]).putExtra("right",level[1]));
-            handler.postDelayed(()->{if (pending) serviceChanged();},3500);
-        } catch (RuntimeException ex) {
-            BalanceService.message=R.string.start_fail;
-            serviceChanged();
+        Output want=waiting; waiting=null;
+        if (!visible || !started || want==null || !want.same(device) || !want.same(Output.read(this))
+                || !device.bluetooth || !profile.external || suppressed!=null || BalanceService.runningFor(device)
+                || BalanceService.startingFor(device)) return;
+        attempted=true;
+        if (!profile.sessions && player.current()!=LocalPlayer.NONE) {
+            // A local and a mix boost must never run on top of each other.
+            player.pause(); player.closeEffect();
         }
+        BalanceService.request(this,device,level[0],level[1]); serviceState();
     }
     private void chooseMode() {
+        final Output previous=device;
         new AlertDialog.Builder(this).setTitle(getString(R.string.other_apps))
-                .setItems(new String[]{getString(R.string.global),
-                    getString(R.string.individual),
+                .setItems(new String[]{getString(R.string.global), getString(R.string.individual),
                     getString(R.string.system_balance)}, (dialog,item)->{
                     if (item==2) { systemBalance();return; }
-                    if (sessions==(item==1)) return;
-                    boolean old=BalanceService.running();
-                    if (old) BalanceService.stop();
-                    sessions=item==1;
-                    settings.edit().putBoolean("sessions",sessions).apply();
-                    BalanceService.message=0;
-                    serviceState();
-                    if (old && device.bluetooth) toggle();
+                    refreshRoute();
+                    if (device!=previous || profile.sessions==(item==1)) return;
+                    profile.sessions=item==1; device.save(this,profile);
+                    BalanceService.stop(); BalanceService.message=0; attempted=false;
+                    serviceState(); restoreOtherApps();
                 }).setNegativeButton(getString(R.string.close),null).show();
     }
     private void help() {
@@ -450,7 +502,9 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(getString(R.string.balance_short))
             .setMessage(R.string.settings_body)
             .setPositiveButton(getString(R.string.open),(d,w)->{
-                BalanceService.stop();
+                refreshRoute();
+                profile.external=false; device.setExternal(this,false); waiting=null;
+                BalanceService.stop(); serviceState();
                 openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
             }).setNegativeButton(getString(R.string.back),null).show();
     }
@@ -465,11 +519,14 @@ public final class MainActivity extends Activity {
         if (player.loading()) { player.stop(); return; }
         if (side==LocalPlayer.FILE && player.playing() && player.current()==side) { player.pause();return; }
         if (!device.bluetooth) {
+            final Output previous=device;
             new AlertDialog.Builder(this).setTitle(getString(R.string.no_bt))
                     .setMessage(getString(R.string.speaker_warning))
                     .setNegativeButton(getString(R.string.cancel),null)
-                    .setPositiveButton(getString(R.string.play),(d,w)->player.start(side,uri,false)).show();
-        } else player.start(side,uri,true);
+                    .setPositiveButton(getString(R.string.play),(d,w)->{
+                        refreshRoute(); if (device==previous) player.start(side,uri,false);
+                    }).show();
+        } else if (suppressed==null) player.start(side,uri,true);
     }
 
     void playState() {

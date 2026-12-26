@@ -20,22 +20,49 @@ public final class BalanceService extends Service {
     private static BalanceService active;
     static Runnable listener;
     static int message;
-    static boolean running() { return active != null; }
+    // A start intent is only a wake-up. The mutable request lives on the main looper
+    // and is invalidated on route change, cancellation, timeout, or process death.
+    private static long sequence;
+    private static Ticket pending;
+    private static class Ticket {
+        long id;
+        Output output;
+        int left,right;
+    }
+    static boolean running() { return active!=null; }
+    static boolean runningFor(Output o) { return active!=null && active.device.same(o); }
+    static boolean startingFor(Output o) { return pending!=null && pending.output.same(o); }
     static boolean mixed() { return active != null && !active.sessions; }
-    static void stop() { if (active != null) active.finish(0); }
+    static void stop() { pending=null; if (active!=null) active.finish(0); }
+    // A queued launch has not yet registered its own route callbacks. Do not carry
+    // a temporary boost approval across that uncovered interval after Activity stops.
+    static void relockPending() {
+        if (pending!=null) { pending.left=Levels.allowed(pending.left,false);
+            pending.right=Levels.allowed(pending.right,false); }
+    }
+    static void request(Context c,Output o,int l,int r) {
+        Ticket t=new Ticket(); t.id=++sequence; t.output=o; t.left=l; t.right=r;
+        pending=t; message=0;
+        try {
+            c.startForegroundService(new Intent(c,BalanceService.class).putExtra("request",t.id));
+            new Handler(Looper.getMainLooper()).postDelayed(()->{
+                if (pending==t) { pending=null; message=R.string.start_fail; changed(); }
+            },5000);
+        } catch (RuntimeException ex) { pending=null; message=R.string.start_fail; changed(); }
+    }
     static void change(Output output, int left, int right) {
-        if (active != null && active.device.same(output)) {
-            active.left = left;
-            active.right = right;
-            // Coalesce events without postponing feedback until the user lifts a finger.
+        if (startingFor(output)) { pending.left=left; pending.right=right; }
+        if (runningFor(output)) {
+            boolean relock=(active.left>100 || active.right>100) && left<=100 && right<=100;
+            active.left=left; active.right=right;
+            if (relock) {
+                active.handler.removeCallbacks(active.update); active.update.run(); return;
+            }
             if (!active.updateQueued) {
-                active.updateQueued = true;
-                active.handler.postDelayed(active.update, 20);
+                active.updateQueued=true;
+                active.handler.postDelayed(active.update,20);
             }
         }
-    }
-    static boolean boosting(Output output) {
-        return active!=null && active.device.same(output) && (active.left>100 || active.right>100);
     }
     static String status(Context c) {
         if (active == null) return message==0 ? null : c.getString(message);
@@ -57,7 +84,9 @@ public final class BalanceService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private AudioManager audio;
     private Output device;
+    private Output.Watch selection;
     private int left, right;
+    private long run;
     private boolean sessions, registered, listening, rejected, updateQueued;
     private final Map<Integer,StereoEffect> effects = new HashMap<>();
     private static void changed() { if (listener != null) listener.run(); }
@@ -65,7 +94,8 @@ public final class BalanceService extends Service {
     private Notification notification() {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent open = PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class), flags);
-        PendingIntent end = PendingIntent.getService(this, 2, new Intent(this, BalanceService.class).setAction(END), flags);
+        PendingIntent end = PendingIntent.getService(this, 2, new Intent(this, BalanceService.class).setAction(END)
+                .setData(android.net.Uri.parse("balance:stop/"+run)).putExtra("run",run),flags);
         Context c=Language.localized(this);
         String title = c.getString(sessions ? (effects.isEmpty() ? R.string.waiting : R.string.player_balance) : R.string.bt_balance);
         return new Notification.Builder(this, CHANNEL)
@@ -90,6 +120,7 @@ public final class BalanceService extends Service {
     private final Runnable update = () -> {
         updateQueued = false;
         if (active == this) {
+            if (!device.same(Output.read(this))) { finish(R.string.changed); return; }
             checkEffects(true);
             if (active == this) refreshNotice();
         }
@@ -115,7 +146,7 @@ public final class BalanceService extends Service {
     private final Runnable check = new Runnable() {
         @Override public void run() {
             if (active != BalanceService.this) return;
-            if (!device.same(Output.read(audio))) { finish(R.string.changed); return; }
+            if (!device.same(Output.read(BalanceService.this))) { finish(R.string.changed); return; }
             checkEffects(false);
             if (active == BalanceService.this) handler.postDelayed(this, 2000);
         }
@@ -126,7 +157,12 @@ public final class BalanceService extends Service {
     }
     private final AudioDeviceCallback deviceCallback = new AudioDeviceCallback() {
         @Override public void onAudioDevicesAdded(AudioDeviceInfo[] devices) { recheck(); }
-        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) { recheck(); }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) {
+            if (active==BalanceService.this) for (AudioDeviceInfo d:devices) if (device.deviceId==d.getId()) {
+                finish(R.string.disconnected); return;
+            }
+            recheck();
+        }
     };
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -147,7 +183,7 @@ public final class BalanceService extends Service {
                     if (old != null) old.close();
                 } else if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(action)) {
                     if (effects.containsKey(id) || effects.size() >= 8) return;
-                    if (!device.same(Output.read(audio))) { recheck(); return; }
+                    if (!device.same(Output.read(BalanceService.this))) { recheck(); return; }
                     effects.put(id, new StereoEffect(id, left, right));
                     rejected = false;
                 } else return;
@@ -158,25 +194,34 @@ public final class BalanceService extends Service {
     };
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null || END.equals(intent.getAction())) {
-            finish(0);
+        if (intent!=null && END.equals(intent.getAction())) {
+            if (active==this && intent.getLongExtra("run",-1)==run) {
+                device.setExternal(this,false); finish(0);
+            } else if (active==null) stopSelfResult(startId);
             return START_NOT_STICKY;
         }
-        if (active == this) return START_NOT_STICKY;
-        audio = getSystemService(AudioManager.class);
-        device = Output.read(audio);
-        sessions = intent.getBooleanExtra("sessions", false);
-        boolean boost = intent.getBooleanExtra("boost",false);
-        left = Levels.allowed(intent.getIntExtra("left",100),boost);
-        right = Levels.allowed(intent.getIntExtra("right",100),boost);
-        rejected = false;
+        long id=intent==null?-1:intent.getLongExtra("request",-1);
+        Ticket t=pending;
+        boolean valid=t!=null && id==t.id;
+        if (active==this) return START_NOT_STICKY;
+        audio=getSystemService(AudioManager.class);
+        device=Output.read(this);
+        run=id;
+        rejected=false;
+        left=right=100;
         try {
+            // Satisfy the foreground start deadline even if the request was just cancelled.
             createChannel();
-            startForeground(NOTICE, notification());
-            if (!device.bluetooth || intent.getIntExtra("id", -1) != device.deviceId) {
-                finish(R.string.select_bt);
+            startForeground(NOTICE,notification());
+            if (!valid) {
+                stopForeground(STOP_FOREGROUND_REMOVE); stopSelfResult(startId);
                 return START_NOT_STICKY;
             }
+            pending=null;
+            if (!device.bluetooth || !device.same(t.output)) { finish(R.string.select_bt); return START_NOT_STICKY; }
+            Profile profile=device.load(this);
+            if (!profile.external) { finish(0); return START_NOT_STICKY; }
+            sessions=profile.sessions; left=Levels.allowed(t.left,profile.boost); right=Levels.allowed(t.right,profile.boost);
             IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
             if (sessions) {
                 filter.addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
@@ -187,12 +232,15 @@ public final class BalanceService extends Service {
             registered = true;
             audio.registerAudioDeviceCallback(deviceCallback, handler);
             listening = true;
+            selection=new Output.Watch(this,this::recheck);
+            if (!device.same(Output.read(this))) { finish(R.string.changed); return START_NOT_STICKY; }
             if (!sessions) effects.put(0, new StereoEffect(0, left, right));
             active = this;
             message = 0;
             changed();
-            recheck();
+            refreshNotice(); recheck();
         } catch (RuntimeException ex) {
+            if (pending==t) pending=null;
             finish(sessions ? R.string.session_error : R.string.no_effect);
         }
         return START_NOT_STICKY;
@@ -203,11 +251,14 @@ public final class BalanceService extends Service {
         updateQueued = false;
         for (StereoEffect processor : effects.values()) processor.close();
         effects.clear();
+        if (selection!=null) { selection.close(); selection=null; }
         if (registered) { unregisterReceiver(receiver); registered = false; }
         if (listening) { audio.unregisterAudioDeviceCallback(deviceCallback); listening = false; }
         if (active == this) active = null;
     }
     private void finish(int reason) {
+        if (device!=null && device.temporary && (reason==R.string.changed || reason==R.string.disconnected))
+            Output.forgetTemporary();
         clear();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();

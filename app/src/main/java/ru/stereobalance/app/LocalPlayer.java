@@ -15,6 +15,7 @@ final class LocalPlayer {
     private AudioFocusRequest held;
     private MediaPlayer p;
     private boolean ready, requireBt, unavailable;
+    private Output opening;
     private StereoEffect fileBoost;
     private int shownL=100, shownR=100;
     private boolean scheduled;
@@ -115,7 +116,8 @@ final class LocalPlayer {
             return;
         }
         stop();
-        requireBt=bt;
+        requireBt=bt; opening=Output.read(ui);
+        if (bt && !opening.bluetooth) return;
         mode=target;
         p = new MediaPlayer();
         try {
@@ -153,7 +155,7 @@ final class LocalPlayer {
             p.addOnRoutingChangedListener(router -> {
                 if (router == p && requireBt && playing()) {
                     AudioDeviceInfo actual=router.getRoutedDevice();
-                    if (actual != null && !Output.isBt(actual)) {
+                    if (actual != null && (!Output.isBt(actual) || actual.getId()!=opening.deviceId)) {
                         stop();
                         ui.note(ui.getString(R.string.select_output));
                     }
@@ -164,7 +166,7 @@ final class LocalPlayer {
         }
     }
     private void begin() {
-        if (requireBt && !Output.read(audio).bluetooth) { stop(); ui.note(ui.getString(R.string.unplugged)); return; }
+        if (requireBt && !opening.same(Output.read(ui))) { stop(); ui.note(ui.getString(R.string.unplugged)); return; }
         adjust();
         if (p == null) return;
         try { p.start(); ui.playState(); }

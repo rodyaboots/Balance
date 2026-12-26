@@ -13,6 +13,7 @@
     <string name="profile_list_temporary">Временный профиль только на это подключение.</string>
     <string name="profile_list_unverified_identity">Нельзя однозначно определить устройство. Автовосстановление усиления недоступно.</string>
     <string name="profile_list_unavailable">Данные профиля недоступны.</string>
+    <string name="profile_list_master">Общая громкость</string>
     <string name="profile_list_boost">Усиление</string>
     <string name="profile_list_auto_boost">Автовосстановление усиления</string>
     <string name="profile_list_mode">Режим</string>

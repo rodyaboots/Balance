@@ -1,0 +1,25 @@
+<resources>
+    <string name="profile_list_title">Headphone profiles</string>
+    <string name="profile_list_intro">These are profile preferences saved in Balance, not necessarily the levels currently applied. Active means selected for media playback.</string>
+    <string name="profile_list_no_active">No headphones selected for media playback.</string>
+    <string name="profile_list_empty">Connect and select headphones to create your first profile.</string>
+    <string name="profile_list_active">Active</string>
+    <string name="profile_list_inactive">Inactive</string>
+    <string name="profile_list_bt">Bluetooth</string>
+    <string name="profile_list_wired">Wired</string>
+    <string name="profile_list_headphones">Headphones</string>
+    <string name="profile_list_duplicate">%1$s (%2$d)</string>
+    <string name="profile_list_status">%1$s · %2$s</string>
+    <string name="profile_list_temporary">Temporary profile for this connection only.</string>
+    <string name="profile_list_unverified_identity">Unique device identity unavailable. Automatic boost restore is not available.</string>
+    <string name="profile_list_unavailable">Profile data is unavailable.</string>
+    <string name="profile_list_boost">Boost</string>
+    <string name="profile_list_auto_boost">Auto-restore boost</string>
+    <string name="profile_list_mode">Mode</string>
+    <string name="profile_list_on">On</string>
+    <string name="profile_list_off">Off</string>
+    <string name="profile_list_not_available">Unavailable</string>
+    <string name="profile_list_percent">%1$d%%</string>
+    <string name="profile_list_level_desc">%1$s: %2$d%%</string>
+    <string name="profile_list_bt_settings">Bluetooth settings</string>
+</resources>

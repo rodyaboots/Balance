@@ -14,7 +14,7 @@
     <string name="boost_detail">"100% is the original level. Increase in small steps."</string>
     <string name="boost_locked">"Limited to 100%. Tap here to review and confirm saved boost."</string>
     <string name="help">"How to adjust the balance"</string>
-    <string formatted="false" name="help_body">"1. Connect your headphones and turn down the volume on your phone. Turn off mono audio in Android for a stereo test.\n\n2. Tap Both. Lower the louder side until the sound is centered. Use − and + to adjust in 1% steps.\n\n3. To raise the quieter side, enable Boost up to 300%. Increase it gradually. 100% is the original level.\n\n4. Turn on Other apps for external playback. If Global mix has no effect, switch to Per player and reopen your music. This mode works with players that announce their audio sessions. Calls are not supported.\n\nEach headset remembers its levels, both switches and correction mode. When a saved headset is selected, open Balance to restore correction. After reconnecting or reopening Balance, tap the boost reminder to allow more than 100%. Without a device address, identical names may share a profile. The built-in player pauses when you leave the app."</string>
+    <string formatted="false" name="help_body">"1. Connect your headphones and turn down the volume on your phone. Turn off mono audio in Android for a stereo test.\n\n2. Tap Both. Lower the louder side until the sound is centered. Use − and + to adjust in 1% steps.\n\n3. To raise the quieter side, enable Boost up to 300%. Increase it gradually. 100% is the original level.\n\n4. Turn on Other apps for external playback. If Global mix has no effect, switch to Per player and reopen your music. This mode works with players that announce their audio sessions. Calls are not supported.\n\nEach headset remembers its levels, both switches and correction mode. When a saved headset is selected, open Balance to restore correction. Saved levels are shown even when boost is locked at 100%. Confirm boost after reconnecting unless you explicitly authorized automatic restoration for an identifiable headset. The headset card opens saved Bluetooth and wired profiles. Without a unique address, some devices may share profiles; automatic boost is unavailable for them. The built-in player pauses when you leave the app."</string>
     <string name="decrease">"Decrease %1$s by 1%%"</string>
     <string name="increase">"Increase %1$s by 1%%"</string>
     <string name="earphone">"%1$s earbud"</string>
@@ -26,16 +26,16 @@
     <string name="position">"Playback position"</string>
     <string name="play_file">"Play"</string>
     <string name="balance_link">"Android audio balance  ↗"</string>
-    <string name="autosave">"Bluetooth  •  Auto-save"</string>
-    <string name="media_output">"Media output  •  Bluetooth"</string>
+    <string name="autosave">"Bluetooth • Saved profiles"</string>
+    <string name="media_output">"Select media output • Saved profiles"</string>
     <string name="open_bt">"Open Bluetooth settings"</string>
     <string name="level_reset">"Both channels are back at 100%."</string>
-    <string name="local_only">"Balance applies here only. Connect Bluetooth headphones to adjust other apps."</string>
+    <string name="local_only">"Balance applies here only. Connect and select headphones to adjust other apps."</string>
     <string name="compatible">"The sliders currently affect this app only. Other apps depend on your phone and player."</string>
     <string name="mode_sessions">"Mode · Per player  ▾"</string>
     <string name="mode_global">"Mode · Global mix  ▾"</string>
     <string name="need_headset">"Headphones required"</string>
-    <string name="need_description">"Connect your Bluetooth headphones and select them as the media output."</string>
+    <string name="need_description">"Connect wired or Bluetooth headphones, and select them as the media output."</string>
     <string name="close">"Close"</string>
     <string name="start_fail">"Could not start audio correction."</string>
     <string name="global">"Global mix"</string>
@@ -47,7 +47,7 @@
     <string name="open">"Open"</string>
     <string name="back">"Back"</string>
     <string name="settings_fail">"Open your phone settings manually."</string>
-    <string name="no_bt">"Play without Bluetooth?"</string>
+    <string name="no_bt">"Play without headphones?"</string>
     <string name="speaker_warning">"Sound may play through your phone speaker. Turn the volume down first."</string>
     <string name="cancel">"Cancel"</string>
     <string name="play">"Play"</string>
@@ -74,17 +74,25 @@
     <string name="waiting_long">"Waiting for a player. Reopen your music in a compatible app."</string>
     <string name="waiting">"Waiting for a player"</string>
     <string name="player_balance">"Player balance"</string>
-    <string name="bt_balance">"Bluetooth balance"</string>
+    <string name="bt_balance">"Headphone balance"</string>
     <string name="notification_levels">"%1$s  ·  L %2$d%%   R %3$d%%"</string>
     <string name="off">"Turn off"</string>
     <string name="changed">"Audio output changed. Correction is off."</string>
     <string name="disconnected">"Headphones disconnected. Correction is off."</string>
     <string name="channel">"Audio correction"</string>
-    <string name="select_bt">"Select Bluetooth headphones for playback."</string>
+    <string name="select_bt">"Select headphones for playback."</string>
     <string name="session_error">"Could not start per-player mode."</string>
     <string name="db">+%1$.2f dB</string>
     <string name="lang_code">EN</string>
-    <string name="session_profile">"Bluetooth  •  Session only (headphones not identifiable)"</string>
+    <string name="session_profile">"Current connection only • Saved profiles"</string>
     <string name="starting">"Starting audio correction…"</string>
     <string name="retry_correction">"Tap to retry."</string>
+    <string name="boost_locked_levels">"Saved targets shown. Boost capped at 100%% until confirmed: L %1$d%%, R %2$d%%. Tap to authorize boost."</string>
+    <string name="boost_review">"100% is the original level. Tap to review boost and automatic restoration."</string>
+    <string name="auto_boost_active">"Automatic boost authorized for these headphones. Tap to review or turn automatic restoration off."</string>
+    <string name="auto_boost_consent">"Automatically restore levels above 100% for these headphones when recognized again, without asking. High volume can cause hearing damage."</string>
+    <string name="auto_boost_unavailable">"Automatic boost is unavailable because Android cannot uniquely identify these headphones. Confirm on each new connection."</string>
+    <string name="autosave_wired">"Wired • Saved profiles"</string>
+    <string name="open_profiles">"Headphones and saved profiles"</string>
+    <string name="route_blocked">"The audio route changed. Reselect or reconnect headphones before enabling correction."</string>
 </resources>

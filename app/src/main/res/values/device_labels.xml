@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_analog">Wired headphones (3.5 mm)</string>
+    <string name="device_usb">USB audio</string>
+    <string name="device_local_choose">Select headphones for media</string>
+    <string name="device_local_connect">Connect headphones</string>
+</resources>

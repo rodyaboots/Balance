@@ -56,16 +56,17 @@ public final class CheckProfiles {
         Map<String,Object> prefs=new HashMap<>();
         String old="bt:Ear/headset";
         prefs.put(old+"/0",230); prefs.put(old+"/1",64);
+        check(new Profile().master==100,"new profile uses neutral master");
         Profile legacy=load(prefs,a,old);
-        check(legacy.left==230 && legacy.right==64 && legacy.sessions && !legacy.external && !legacy.boost,"1.1 migration");
+        check(legacy.left==230 && legacy.right==64 && legacy.master==100 && legacy.sessions && !legacy.external && !legacy.boost,"1.1 migration");
         check(legacy.effective(0,false)==100 && legacy.effective(1,false)==64,"safe 1.1 import");
         prefs.put("claimed:"+old,a); // Original 1.1 rows have not been erased.
         Profile other=load(prefs,b,old);
-        check(other.left==100 && other.right==100 && !other.external && !other.sessions,"don't clone a claimed legacy profile");
+        check(other.left==100 && other.right==100 && other.master==100 && !other.external && !other.sessions,"don't clone a claimed legacy profile");
         prefs.put(a+"/created",true); prefs.put(a+"/0",230); prefs.put(a+"/1",64);
         prefs.put(a+"/boost",true); prefs.put(a+"/other",true); prefs.put(a+"/sessions",true);
         Profile reopened=load(prefs,a,old);
-        check(reopened.boost && reopened.external && reopened.sessions && !reopened.autoBoost,"1.2 switches and mode restore without new grant");
+        check(reopened.boost && reopened.external && reopened.sessions && reopened.master==100 && !reopened.autoBoost,"1.2 switches and mode restore without new grant");
         prefs.put(a+"/autoBoost",true);
         reopened=load(prefs,a,old);
         check(reopened.autoBoost && reopened.copy().autoBoost,"explicit standing grant persists and copies");
@@ -85,10 +86,47 @@ public final class CheckProfiles {
         prefs.put(a+"/other",false);
         Profile afterStop=load(prefs,a,old);
         check(!afterStop.external && afterStop.boost && afterStop.autoBoost && afterStop.left==230,"Stop only changes the external switch");
-        check(!load(prefs,b,old).external && !load(prefs,b,old).boost,"two same-named pairs isolated");
+
+        // A 1.2.1 profile has no master row; missing or wrong-type fields never
+        // turn a normal balance into an attenuated or amplified one on upgrade.
+        prefs.put(a+"/master","not an integer");
+        check(load(prefs,a,old).master==100,"malformed master is neutral");
+        prefs.put(a+"/master",Integer.MIN_VALUE);
+        check(load(prefs,a,old).master==50,"corrupt low master clamps to minimum");
+        prefs.put(a+"/master",Integer.MAX_VALUE);
+        check(load(prefs,a,old).master==300,"corrupt high master clamps to maximum");
+        prefs.put(a+"/master",200);
+        Profile withMaster=load(prefs,a,old);
+        check(withMaster.master==200 && withMaster.copy().master==200,"master persisted and copied with profile");
+        check(withMaster.effective(0,false)==100 && withMaster.effective(1,false)==64,
+                "saved master above unity is capped without consent and target is retained");
+        check(withMaster.master==200 && withMaster.left==230 && withMaster.right==64,
+                "restriction does not overwrite the saved master or channels");
+        check(withMaster.effective(0,true)==300 && withMaster.effective(1,true)==73,
+                "approved master uses common headroom and original balance");
+        withMaster.disableBoost();
+        check(!withMaster.boost && !withMaster.autoBoost && withMaster.master==100 &&
+                withMaster.left==100 && withMaster.right==64,"manual OFF caps stored master and both channels");
+
+        prefs.put(a+"/master",50);
+        prefs.put(a+"/0",100); prefs.put(a+"/1",50); prefs.put(a+"/boost",false);
+        Profile quiet=load(prefs,a,old);
+        check(quiet.master==50 && quiet.effective(0,false)==71 && quiet.effective(1,false)==35 &&
+                quiet.effective(0,true)==71 && quiet.effective(1,true)==35,
+                "attenuation works with or without a grant; disabled boost cannot be approved");
+        quiet.disableBoost();
+        check(quiet.master==50,"manual OFF preserves attenuated master");
+        check(!load(prefs,b,old).external && !load(prefs,b,old).boost && load(prefs,b,old).master==100,"two same-named pairs isolated");
+        prefs.put(Profile.ANALOG_KEY+"/master",79);
+        prefs.put(Profile.PREVIEW_KEY+"/master",90);
+        prefs.put(named+"/master",250);
+        check(load(prefs,Profile.ANALOG_KEY,null).master==79 &&
+                load(prefs,Profile.PREVIEW_KEY,"preview").master==90 &&
+                load(prefs,named,null).master==250 && load(prefs,usb,null).master==100,
+                "master is independent across analog, Bluetooth, USB, and local preview profiles");
         prefs.put(a+"/0",-300); prefs.put(a+"/1",301);
         check(load(prefs,a,old).left==0 && load(prefs,a,old).right==300,"bounded saved levels");
         check(load(prefs,Profile.PREVIEW_KEY,"preview").right==58 && load(prefs,a,old).right==300,"speaker preview is independent");
-        System.out.println("Profile identities, locale-independent names, analog/USB and route fallback, migration, standing grant, Stop and safe consent passed.");
+        System.out.println("Profile identities, locale-independent names, analog/USB and route fallback, migration, standing grant, Stop, per-profile master and safe consent passed.");
     }
 }
